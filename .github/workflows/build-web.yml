@@ -38,23 +38,29 @@ jobs:
 
       - name: Update Makefile
         run: |
-          set -e
+          set -euo pipefail
+
           chmod 755 ./dae/files/dae.init
-          find ./ -type f -exec dos2unix {} \; -print
 
-          # Fetch commit data ONCE
-          api_response="$(curl -fsSL --retry 3 --retry-delay 2 https://api.github.com/repos/LostAttractor/dae/commits/next)"
+          # 转换文本文件时跳过 Git 内部目录
+          find . -path './.git' -prune -o -type f -exec dos2unix {} +
 
-          latest_commit_full="$(jq -er '.sha | select(test("^[a-f0-9]{40}$"))' <<< "$api_response")"
+          # 直接获取上游 next 分支，不依赖 GitHub API
+          git fetch --no-tags --depth=1 \
+            https://github.com/LostAttractor/dae.git \
+            refs/heads/next
+
+          latest_commit_full="$(git rev-parse FETCH_HEAD)"
           latest_commit="${latest_commit_full:0:7}"
 
-          committer_date="$(jq -er '.commit.committer.date' <<< "$api_response")"
-          latest_core_date="$(echo "$committer_date" | cut -d'T' -f1 | tr '-' '.')"
+          # 获取上游提交时间
+          committer_date="$(git show -s --format=%cI FETCH_HEAD)"
+          latest_core_date="$(date -u --date="$committer_date" '+%Y.%m.%d')"
 
-          author_date="$(jq -er '.commit.author.date' <<< "$api_response")"
-          formatted_timestamp="$(date --date="$author_date" "+%Y-%m-%d")"
+          author_date="$(git show -s --format=%aI FETCH_HEAD)"
+          formatted_timestamp="$(date -u --date="$author_date" '+%Y-%m-%d')"
 
-          # Update Makefile
+          # 更新 Makefile
           sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=$latest_core_date/" ./dae/Makefile
           sed -i "s/^PKG_SOURCE_VERSION:=.*/PKG_SOURCE_VERSION:=$latest_commit_full/" ./dae/Makefile
 
